@@ -21,6 +21,9 @@ public class BankApp extends Application {
         this.mainStage = stage;
         bank = BankClient.connect();
 
+        logArea.setEditable(false);
+        logArea.setPrefHeight(120);
+
         showLoginUI();
         stage.setTitle("eBanking RMI");
         stage.show();
@@ -53,7 +56,7 @@ public class BankApp extends Application {
         registerBtn.setOnAction(e -> register(usernameField.getText(), passwordField.getText()));
 
         root.getChildren().addAll(title, usernameField, passwordField, loginBtn, registerBtn, logArea);
-        mainStage.setScene(new Scene(root, 420, 400));
+        mainStage.setScene(new Scene(root, 420, 430));
     }
 
     /* ----------------------------------------------------------
@@ -87,7 +90,7 @@ public class BankApp extends Application {
     }
 
     /* ----------------------------------------------------------
-     *                       DEPOSIT UI
+     *                    DEPOSIT UI
      * ---------------------------------------------------------- */
     private void showDepositUI() {
         VBox root = createForm("💰 Nạp tiền", "Số tiền");
@@ -96,20 +99,24 @@ public class BankApp extends Application {
 
         Button confirm = new Button("Xác nhận");
         confirm.setOnAction(e -> {
-            try {
-                bank.deposit(currentUser, Double.parseDouble(amount.getText()));
-                showMessage("✔ Nạp thành công!");
-            } catch (Exception ex) {
-                showMessage(ex.getMessage());
+            if (validateMoney(amount.getText())) {
+                try {
+                    double money = Double.parseDouble(amount.getText());
+                    bank.deposit(currentUser, money);
+                    log("Nạp " + money + " thành công");
+                    showMessage("✔ Nạp thành công!");
+                } catch (Exception ex) {
+                    showMessage(ex.getMessage());
+                }
             }
         });
 
-        root.getChildren().add(confirm);
+        root.getChildren().add(1, confirm);
         mainStage.setScene(new Scene(root, 420, 350));
     }
 
     /* ----------------------------------------------------------
-     *                       WITHDRAW UI
+     *                     WITHDRAW UI
      * ---------------------------------------------------------- */
     private void showWithdrawUI() {
         VBox root = createForm("💸 Rút tiền", "Số tiền");
@@ -118,15 +125,23 @@ public class BankApp extends Application {
 
         Button confirm = new Button("Rút tiền");
         confirm.setOnAction(e -> {
-            try {
-                bank.withdraw(currentUser, Double.parseDouble(amount.getText()));
-                showMessage("✔ Rút thành công!");
-            } catch (Exception ex) {
-                showMessage(ex.getMessage());
+            if (validateMoney(amount.getText())) {
+                try {
+                    double money = Double.parseDouble(amount.getText());
+                    boolean ok = bank.withdraw(currentUser, money);
+                    if (ok) {
+                        log("Rút " + money + " thành công");
+                        showMessage("✔ Rút thành công!");
+                    } else {
+                        showMessage("❌ Số dư không đủ!");
+                    }
+                } catch (Exception ex) {
+                    showMessage(ex.getMessage());
+                }
             }
         });
 
-        root.getChildren().add(confirm);
+        root.getChildren().add(1, confirm);
         mainStage.setScene(new Scene(root, 420, 350));
     }
 
@@ -147,23 +162,42 @@ public class BankApp extends Application {
         TextField amount = new TextField();
         amount.setPromptText("Số tiền");
 
-        amount.setId("amount");
-
         Button confirm = new Button("Chuyển tiền");
         confirm.setOnAction(e -> {
+            if (!validateUsername(target.getText())) return;
+            if (!validateMoney(amount.getText())) return;
+
             try {
-                boolean ok = bank.transfer(currentUser, target.getText(), Double.parseDouble(amount.getText()));
-                showMessage(ok ? "✔ Thành công!" : "❌ Lỗi!");
+                double money = Double.parseDouble(amount.getText());
+                int result = bank.transfer(currentUser, target.getText(), money);
+
+                log("Chuyển " + money + " đến " + target.getText());
+
+                switch (result) {
+                    case 1:
+                        showMessage("✔ Chuyển thành công!");
+                        break;
+                    case -1:
+                        showMessage("❌ Tài khoản nhận không tồn tại!");
+                        break;
+                    case -2:
+                        showMessage("❌ Số dư không đủ để chuyển!");
+                        break;
+                    default:
+                        showMessage("⚠ Lỗi không xác định!");
+                }
+
             } catch (Exception ex) {
                 showMessage(ex.getMessage());
             }
         });
 
+
         Button back = new Button("⬅ Quay lại");
         back.setOnAction(e -> showMainMenu());
 
-        root.getChildren().addAll(title, target, amount, confirm, back);
-        mainStage.setScene(new Scene(root, 420, 400));
+        root.getChildren().addAll(title, target, amount, confirm, back, logArea);
+        mainStage.setScene(new Scene(root, 420, 420));
     }
 
     /* ----------------------------------------------------------
@@ -172,20 +206,28 @@ public class BankApp extends Application {
     private void checkBalance() {
         try {
             double bal = bank.getBalance(currentUser);
-            showMessage("💰 Số dư: " + bal);
+            log("Vấn tin số dư: " + bal);
+            showMessage("💰 Số dư hiện tại: " + bal);
         } catch (Exception e) {
             showMessage(e.getMessage());
         }
     }
 
     /* ----------------------------------------------------------
-     *                    LOGIN & REGISTER LOGIC
+     *                    LOGIN & REGISTER
      * ---------------------------------------------------------- */
     private void login(String username, String password) {
+        if (!validateUsername(username)) return;
+        if (password.isEmpty()) {
+            showMessage("⚠ Mật khẩu không được để trống!");
+            return;
+        }
+
         try {
             if (bank.login(username, password)) {
                 currentUser = username;
                 bank.registerCallback(username, new ClientCallbackImpl(this));
+                log("Đăng nhập thành công: " + username);
                 showMainMenu();
             } else {
                 showMessage("❌ Sai tài khoản hoặc mật khẩu!");
@@ -196,8 +238,15 @@ public class BankApp extends Application {
     }
 
     private void register(String username, String password) {
+        if (!validateUsername(username)) return;
+        if (password.isEmpty()) {
+            showMessage("⚠ Mật khẩu không được để trống!");
+            return;
+        }
+
         try {
             if (bank.register(username, password)) {
+                log("Đăng ký tài khoản: " + username);
                 showMessage("✔ Đăng ký thành công!");
             } else {
                 showMessage("⚠ Tài khoản đã tồn tại!");
@@ -208,7 +257,7 @@ public class BankApp extends Application {
     }
 
     /* ----------------------------------------------------------
-     *               COMMON FORM FOR MONEY ACTIONS
+     *                     COMMON FORM
      * ---------------------------------------------------------- */
     private VBox createForm(String titleTxt, String amountLabel) {
         VBox root = new VBox(15);
@@ -225,8 +274,48 @@ public class BankApp extends Application {
         Button back = new Button("⬅ Quay lại");
         back.setOnAction(e -> showMainMenu());
 
-        root.getChildren().addAll(title, amount, back);
+        root.getChildren().addAll(title, amount, back, logArea);
         return root;
+    }
+
+    /* ----------------------------------------------------------
+     *                     VALIDATION
+     * ---------------------------------------------------------- */
+    private boolean validateMoney(String txt) {
+        if (txt.isEmpty()) {
+            showMessage("⚠ Số tiền không được để trống!");
+            return false;
+        }
+        try {
+            double val = Double.parseDouble(txt);
+            if (val <= 0) {
+                showMessage("⚠ Số tiền phải lớn hơn 0!");
+                return false;
+            }
+        } catch (NumberFormatException e) {
+            showMessage("⚠ Vui lòng nhập số!");
+            return false;
+        }
+        return true;
+    }
+
+    private boolean validateUsername(String user) {
+        if (user.isEmpty()) {
+            showMessage("⚠ Tên đăng nhập không được để trống!");
+            return false;
+        }
+        if (user.contains(" ")) {
+            showMessage("⚠ Tài khoản không được có khoảng trắng!");
+            return false;
+        }
+        return true;
+    }
+
+    /* ----------------------------------------------------------
+     *                       LOG HELPER
+     * ---------------------------------------------------------- */
+    private void log(String msg) {
+        logArea.appendText("[LOG] " + msg + "\n");
     }
 
     public void showMessage(String msg) {
